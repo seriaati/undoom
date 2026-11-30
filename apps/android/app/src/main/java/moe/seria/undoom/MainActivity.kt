@@ -393,14 +393,20 @@ private fun Onboarding(activity: MainActivity) {
             Text("Turn on blocking", fontWeight = FontWeight.Bold)
             Text(
                 if (restricted) {
-                    "Undoom needs accessibility access to close resting apps. First, in App info, tap ⋮ and " +
-                        "allow restricted settings. Then turn Undoom on under Installed apps."
+                    "Undoom needs accessibility access to close resting apps. First, try to turn Undoom on under " +
+                        "Installed apps and dismiss the \"Restricted setting\" dialog. Then, in App info, tap ⋮, allow " +
+                        "restricted settings, and turn Undoom on again."
                 } else {
                     "Undoom needs accessibility access to close resting apps. Turn it on under Installed apps."
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, colors = stepColors) {
+                    Text(if (restricted) "1. Open accessibility settings" else "Open accessibility settings")
+                }
+                // Android only adds "Allow restricted settings" to the ⋮ menu after the user has hit the
+                // "Restricted setting" dialog, so App info has to come second.
                 if (restricted) {
                     Button(
                         onClick = {
@@ -409,10 +415,7 @@ private fun Onboarding(activity: MainActivity) {
                             )
                         },
                         colors = stepColors,
-                    ) { Text("1. Open App info") }
-                }
-                Button(onClick = { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, colors = stepColors) {
-                    Text(if (restricted) "2. Open accessibility settings" else "Open accessibility settings")
+                    ) { Text("2. Open App info") }
                 }
             }
         }
