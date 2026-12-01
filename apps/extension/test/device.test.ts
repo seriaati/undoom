@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   acknowledge,
   blockingTarget,
+  blockRules,
   currentConfig,
   type Device,
   offsetFrom,
@@ -94,6 +95,42 @@ describe("track", () => {
     const d = run(device({ targets: [reddit] }), null, T0, 20);
     expect(d.queue).toEqual([]);
     expect(d.segment).toBeNull();
+  });
+});
+
+describe("blockRules", () => {
+  const page = "moz-extension://id/blocked.html";
+  const blocked = { blocked: true, restUntil: T0 + MIN, remainingMs: 0 };
+  const open = { blocked: false, restUntil: null, remainingMs: MIN };
+
+  test("redirects each entry of a blocked target, keeping the original URL", () => {
+    const youtube = { ...reddit, id: "t2", entryIds: ["youtube"], excludeDomains: ["gaming.youtube.com"] };
+    const withExclusion = [...catalog.slice(0, 1), { ...catalog[1]!, excludeDomains: ["music.youtube.com"] }];
+    const config = { version: 1, targets: [reddit, youtube], customEntries: [] };
+    const rules = blockRules(config, withExclusion, { t1: open, t2: blocked }, page);
+    expect(rules).toEqual([
+      {
+        id: 1,
+        action: { type: "redirect", redirect: { regexSubstitution: `${page}?target=t2#\\0` } },
+        condition: {
+          regexFilter: "^.*$",
+          requestDomains: ["youtube.com"],
+          excludedRequestDomains: ["music.youtube.com", "gaming.youtube.com"],
+          resourceTypes: ["main_frame"],
+        },
+      },
+    ]);
+  });
+
+  test("covers custom entries and gives every rule its own id", () => {
+    const custom: Entry = { id: "c1", name: "example.com", domains: ["example.com"], packages: [] };
+    const group = { ...social, entryIds: ["reddit", "c1"] };
+    const config = { version: 1, targets: [group], customEntries: [custom] };
+    const rules = blockRules(config, catalog, { g1: blocked }, page);
+    expect(rules.map((r) => [r.id, r.condition.requestDomains])).toEqual([
+      [1, ["reddit.com"]],
+      [2, ["example.com"]],
+    ]);
   });
 });
 

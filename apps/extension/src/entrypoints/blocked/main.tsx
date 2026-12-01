@@ -8,7 +8,7 @@ import { send, useView } from "@/lib/client";
 import { limitTimer, targetEntries, targetName } from "@/lib/format";
 import { isCorrect, newQuestion } from "@/lib/question";
 
-const { targetId, url } = parseBlockPage(location.search);
+const { targetId, url } = parseBlockPage(location.search, location.hash);
 
 function Unlock({ onUnlock }: { onUnlock: () => void }) {
   const [question, setQuestion] = useState(newQuestion);

@@ -1,6 +1,6 @@
 import catalog from "@undoom/catalog";
 import { type ConfigEdit, desiredEdit } from "@undoom/engine";
-import { browser } from "wxt/browser";
+import { type Browser, browser } from "wxt/browser";
 import { defineBackground } from "wxt/utils/define-background";
 import { API_URL } from "@/lib/env";
 import { ApiError, call, callForSnapshot } from "@/lib/api";
@@ -8,6 +8,7 @@ import { blockPageUrl } from "@/lib/block";
 import {
   acknowledge,
   blockingTarget,
+  blockRules,
   currentConfig,
   type Device,
   emptySnapshot,
@@ -39,22 +40,20 @@ const MAX_BACKOFF_MS = 60_000;
 const MAX_EVENTS_PER_UPLOAD = 1000;
 
 export default defineBackground({
-  persistent: true,
   main() {
-    void start();
+    start();
   },
 });
 
-async function start() {
-  const stored: Partial<Stored> = await browser.storage.local.get(null);
+function start() {
   const s: Stored = {
-    token: stored.token ?? null,
-    deviceId: stored.deviceId ?? crypto.randomUUID(),
-    seq: stored.seq ?? 0,
-    offset: stored.offset ?? 0,
-    snapshot: stored.snapshot ?? null,
-    queue: stored.queue ?? [],
-    pendingEdit: stored.pendingEdit ?? null,
+    token: null,
+    deviceId: "",
+    seq: 0,
+    offset: 0,
+    snapshot: null,
+    queue: [],
+    pendingEdit: null,
   };
   let segment: Segment | null = null;
 
@@ -84,15 +83,34 @@ async function start() {
     return blockingTarget(config, catalog, statuses(device(), config, t), url);
   }
 
-  const blockPage = (targetId: string, url: string) =>
-    blockPageUrl(browser.runtime.getURL("/blocked.html"), targetId, url);
+  const blockPageBase = browser.runtime.getURL("/blocked.html");
+  const blockPage = (targetId: string, url: string) => blockPageUrl(blockPageBase, targetId, url);
+
+  let appliedRules: string | null = null;
+  let rulesUpdate = Promise.resolve();
+  /** Brings the redirect rules in line with what is blocked now. Updates run one at a time. */
+  function syncBlockRules(): Promise<void> {
+    rulesUpdate = rulesUpdate
+      .then(async () => {
+        const t = now();
+        const config = currentConfig(device(), t);
+        const rules = blockRules(config, catalog, statuses(device(), config, t), blockPageBase);
+        const key = JSON.stringify(rules);
+        if (key === appliedRules) return;
+        // Session rules outlive an unloaded background, so the previous instance's rules may be there.
+        const old = await browser.declarativeNetRequest.getSessionRules();
+        await browser.declarativeNetRequest.updateSessionRules({
+          removeRuleIds: old.map((r) => r.id),
+          addRules: rules as Browser.declarativeNetRequest.Rule[],
+        });
+        appliedRules = key;
+      })
+      .catch((e: unknown) => console.error("Updating block rules failed", e));
+    return rulesUpdate;
+  }
 
   let focusedWindow: number = browser.windows.WINDOW_ID_NONE;
-  const lastFocused = await browser.windows.getLastFocused();
-  if (lastFocused.focused && lastFocused.id !== undefined) focusedWindow = lastFocused.id;
-  browser.windows.onFocusChanged.addListener((id) => (focusedWindow = id));
-  let locked = (await browser.idle.queryState(60)) === "locked";
-  browser.idle.onStateChanged.addListener((state) => (locked = state === "locked"));
+  let locked = false;
 
   async function foregroundHost(): Promise<string | null> {
     if (locked || focusedWindow === browser.windows.WINDOW_ID_NONE) return null;
@@ -118,6 +136,7 @@ async function start() {
       const result = track(device(), catalog, host, now());
       segment = result.segment;
       if (result.usages.length > 0) enqueue(result.usages.map((u) => ({ kind: "usage", ...u })));
+      await syncBlockRules();
       await enforce();
       void flush(false);
       void sendPendingEdit(false);
@@ -125,21 +144,6 @@ async function start() {
       ticking = false;
     }
   }
-
-  browser.webRequest.onBeforeRequest.addListener(
-    (details) => {
-      const targetId = blockedTargetFor(details.url);
-      return targetId === null ? {} : { redirectUrl: blockPage(targetId, details.url) };
-    },
-    { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] },
-    ["blocking"],
-  );
-
-  // Single-page apps change the URL without a request.
-  browser.tabs.onUpdated.addListener((tabId, { url }) => {
-    const targetId = url === undefined ? null : blockedTargetFor(url);
-    if (url !== undefined && targetId !== null) void browser.tabs.update(tabId, { url: blockPage(targetId, url) });
-  });
 
   let flushing = false;
   let lastFlushAt = 0;
@@ -322,17 +326,45 @@ async function start() {
       case "unlock":
         enqueue([{ kind: "unlock", targetId: message.targetId, at: now() }]);
         void flush(true);
+        // The block page navigates back as soon as this returns, which the old rules would redirect.
+        await syncBlockRules();
         return { error: null };
     }
   }
 
-  browser.runtime.onMessage.addListener((message: Request) =>
-    handle(message).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
-  );
+  async function init() {
+    const stored: Partial<Stored> = await browser.storage.local.get(null);
+    Object.assign(s, stored);
+    save({ deviceId: stored.deviceId ?? crypto.randomUUID() });
 
-  setInterval(() => void tick(), TICK_MS);
-  setInterval(() => {
-    if (socket?.readyState === WebSocket.OPEN) socket.send("ping");
-  }, PING_MS);
-  void connect();
+    const lastFocused = await browser.windows.getLastFocused();
+    if (lastFocused.focused && lastFocused.id !== undefined) focusedWindow = lastFocused.id;
+    browser.windows.onFocusChanged.addListener((id) => (focusedWindow = id));
+    locked = (await browser.idle.queryState(60)) === "locked";
+    browser.idle.onStateChanged.addListener((state) => (locked = state === "locked"));
+
+    // Single-page apps change the URL without a request.
+    browser.tabs.onUpdated.addListener((tabId, { url }) => {
+      const targetId = url === undefined ? null : blockedTargetFor(url);
+      if (url !== undefined && targetId !== null) void browser.tabs.update(tabId, { url: blockPage(targetId, url) });
+    });
+
+    // Usage is counted by this timer, so the background must never unload. Each tick calls
+    // extension APIs, which resets the idle timeout (Firefox 121+, Chrome 110+).
+    setInterval(() => void tick(), TICK_MS);
+    setInterval(() => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send("ping");
+    }, PING_MS);
+    void connect();
+  }
+
+  // An unloaded background is only woken by listeners added synchronously on startup.
+  const ready = init();
+  browser.runtime.onMessage.addListener((message: Request) =>
+    ready
+      .then(() => handle(message))
+      .catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
+  );
+  // Starts the background when the browser launches.
+  browser.runtime.onStartup.addListener(() => {});
 }

@@ -3,21 +3,15 @@ import { defineConfig } from "wxt";
 export default defineConfig({
   srcDir: "src",
   modules: ["@wxt-dev/module-react"],
-  manifestVersion: 2,
+  manifestVersion: 3,
   manifest: {
     name: "Undoom",
     description: "Short sessions on the sites you doomscroll, with a rest between them.",
-    permissions: [
-      "storage",
-      "idle",
-      "identity",
-      "webRequest",
-      "webRequestBlocking",
-      // Blocked sites can be any custom domain, and the API host is covered by it too.
-      "<all_urls>",
-    ],
-    // Firefox only lets webRequest redirect to extension pages that are web accessible.
-    web_accessible_resources: ["blocked.html"],
+    permissions: ["storage", "idle", "identity", "declarativeNetRequestWithHostAccess"],
+    // Blocked sites can be any custom domain, and the API host is covered by it too.
+    host_permissions: ["<all_urls>"],
+    // declarativeNetRequest can only redirect to extension pages that are web accessible.
+    web_accessible_resources: [{ resources: ["blocked.html"], matches: ["<all_urls>"] }],
     browser_specific_settings: {
       gecko: {
         id: "undoom@seria.moe",

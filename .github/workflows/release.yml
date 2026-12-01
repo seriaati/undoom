@@ -70,7 +70,7 @@ jobs:
           WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
         run: |
           pnpm dlx web-ext@10.8.0 sign --channel unlisted \
-            --source-dir firefox-mv2 --artifacts-dir signed \
+            --source-dir firefox-mv3 --artifacts-dir signed \
             --upload-source-code *-sources.zip
 
       # The extension's update_url and the Android updater read updates.json and undoom-android.json
@@ -83,7 +83,7 @@ jobs:
           cp apps/android/app/build/outputs/apk/release/app-release.apk undoom.apk
           cp apps/extension/.output/signed/*.xpi undoom-firefox.xpi
           jq -n \
-            --arg id "$(jq -r .browser_specific_settings.gecko.id apps/extension/.output/firefox-mv2/manifest.json)" \
+            --arg id "$(jq -r .browser_specific_settings.gecko.id apps/extension/.output/firefox-mv3/manifest.json)" \
             --arg version "$VERSION" \
             --arg link "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/undoom-firefox.xpi" \
             --arg hash "sha256:$(sha256sum undoom-firefox.xpi | cut -d' ' -f1)" \

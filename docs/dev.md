@@ -24,7 +24,7 @@ cd apps/extension
 WXT_API_URL=http://localhost:8787 pnpm exec wxt build -b firefox
 ```
 
-Load `.output/firefox-mv2/manifest.json` from `about:debugging#/runtime/this-firefox`.
+Load `.output/firefox-mv3/manifest.json` from `about:debugging#/runtime/this-firefox`.
 
 ## Android
 

@@ -13,6 +13,7 @@ import {
   type TargetState,
   targetsForHost,
 } from "@undoom/engine";
+import { blockPageUrl } from "./block.ts";
 
 export interface Snapshot {
   config: Config;
@@ -95,6 +96,47 @@ export function blockingTarget(
   const host = hostOf(url);
   if (host === null) return null;
   return targetsForHost(config, catalog, host).find((t) => current[t.id]?.blocked)?.id ?? null;
+}
+
+export interface BlockRule {
+  id: number;
+  action: { type: "redirect"; redirect: { regexSubstitution: string } };
+  condition: {
+    regexFilter: string;
+    requestDomains: string[];
+    excludedRequestDomains: string[];
+    resourceTypes: ["main_frame"];
+  };
+}
+
+/**
+ * declarativeNetRequest rules that send pages of blocked targets to the block page. A domain in
+ * requestDomains also covers its subdomains, the same as `hostMatches`.
+ */
+export function blockRules(
+  config: Config,
+  catalog: readonly Entry[],
+  current: Record<string, Status>,
+  pageUrl: string,
+): BlockRule[] {
+  const entries = [...catalog, ...config.customEntries];
+  return config.targets
+    .filter((t) => current[t.id]?.blocked)
+    .flatMap((target) =>
+      entries
+        .filter((e) => target.entryIds.includes(e.id))
+        .map((entry) => ({ target, entry })),
+    )
+    .map(({ target, entry }, i) => ({
+      id: i + 1,
+      action: { type: "redirect", redirect: { regexSubstitution: blockPageUrl(pageUrl, target.id, "\\0") } },
+      condition: {
+        regexFilter: "^.*$",
+        requestDomains: entry.domains,
+        excludedRequestDomains: [...(entry.excludeDomains ?? []), ...(target.excludeDomains ?? [])],
+        resourceTypes: ["main_frame"],
+      },
+    }));
 }
 
 function sameIds(a: string[], b: string[]): boolean {

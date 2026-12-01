@@ -70,12 +70,12 @@ test("pendingText", () => {
 
 describe("block page URL", () => {
   test("round-trips the target and the original URL", () => {
-    const url = blockPageUrl("moz-extension://x/blocked.html", "t1", "https://reddit.com/r/a?b=c&d");
-    expect(parseBlockPage(new URL(url).search)).toEqual({ targetId: "t1", url: "https://reddit.com/r/a?b=c&d" });
+    const url = new URL(blockPageUrl("moz-extension://x/blocked.html", "t1", "https://reddit.com/r/a?b=c&d#e"));
+    expect(parseBlockPage(url.search, url.hash)).toEqual({ targetId: "t1", url: "https://reddit.com/r/a?b=c&d#e" });
   });
 
   test("only offers web pages as the way back", () => {
-    expect(parseBlockPage("?target=t1&url=javascript:alert(1)").url).toBeNull();
+    expect(parseBlockPage("?target=t1", "#javascript:alert(1)").url).toBeNull();
   });
 });
 
