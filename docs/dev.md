@@ -26,6 +26,10 @@ WXT_API_URL=http://localhost:8787 pnpm exec wxt build -b firefox
 
 Load `.output/firefox-mv3/manifest.json` from `about:debugging#/runtime/this-firefox`.
 
+For Chrome, build with `-b chrome` and load `.output/chrome-mv3` with **Load unpacked** in
+`chrome://extensions`. The manifest key pins its ID to `eikpaklegmhpkogfghmjmcgpkfldlbnk`, the
+only Chrome ID the sign-in page accepts.
+
 ## Android
 
 ```sh

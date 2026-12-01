@@ -1,7 +1,9 @@
-// The Firefox extension can't use passkeys for this site from its own pages, so it opens
-// this page with browser.identity.launchWebAuthFlow and receives the token in the
-// redirect's fragment. Only Firefox's extension redirect host is accepted.
-const EXTENSION_REDIRECT = /^https:\/\/[0-9a-f]+\.extensions\.allizom\.org\/$/;
+// The extension can't use passkeys for this site from its own pages, so it opens this page
+// with browser.identity.launchWebAuthFlow and receives the token in the redirect's fragment.
+// Only the extension's redirect hosts are accepted: Firefox's, and Chrome's for the ID pinned
+// by the manifest key.
+const EXTENSION_REDIRECT =
+  /^https:\/\/([0-9a-f]+\.extensions\.allizom\.org|eikpaklegmhpkogfghmjmcgpkfldlbnk\.chromiumapp\.org)\/$/;
 
 const params = new URLSearchParams(location.search);
 const redirectUri = params.get("redirect_uri");

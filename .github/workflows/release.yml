@@ -60,6 +60,7 @@ jobs:
           npm pkg set version="$VERSION"
           pnpm test
           pnpm run zip
+          pnpm run zip:chrome
 
       # Unlisted (self-distributed) signing: AMO signs automatically without a public listing.
       # The bundle is minified, so AMO's policy requires the readable sources alongside it.
@@ -82,6 +83,7 @@ jobs:
         run: |
           cp apps/android/app/build/outputs/apk/release/app-release.apk undoom.apk
           cp apps/extension/.output/signed/*.xpi undoom-firefox.xpi
+          cp apps/extension/.output/*-chrome.zip undoom-chrome.zip
           jq -n \
             --arg id "$(jq -r .browser_specific_settings.gecko.id apps/extension/.output/firefox-mv3/manifest.json)" \
             --arg version "$VERSION" \
@@ -90,4 +92,4 @@ jobs:
             '{addons: {($id): {updates: [{version: $version, update_link: $link, update_hash: $hash}]}}}' > updates.json
           cat updates.json
           jq -n --argjson versionCode "$VERSION_CODE" '{versionCode: $versionCode}' > undoom-android.json
-          gh release create "$GITHUB_REF_NAME" undoom.apk undoom-firefox.xpi updates.json undoom-android.json --generate-notes
+          gh release create "$GITHUB_REF_NAME" undoom.apk undoom-firefox.xpi undoom-chrome.zip updates.json undoom-android.json --generate-notes

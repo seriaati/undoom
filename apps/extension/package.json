@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "wxt -b firefox",
     "build": "wxt build -b firefox",
+    "build:chrome": "wxt build -b chrome",
     "zip": "wxt zip -b firefox",
+    "zip:chrome": "wxt zip -b chrome",
     "postinstall": "wxt prepare",
     "test": "vitest run",
     "typecheck": "wxt prepare && tsc -p ."
