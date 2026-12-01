@@ -5,11 +5,23 @@
 <img src="apps/server/public/og.png" alt="Undoom: Stop the doom, keep the scroll.">
 
 Undoom limits how long each session on a site or
-app can last and requires a rest before the next one, synced across your Firefox
-and Android devices.
+app can last and requires a rest before the next one, synced across your Firefox,
+Chrome and Android devices.
 
-- [Download Firefox extension](https://github.com/seriaati/undoom/releases/latest/download/undoom-firefox.xpi)
-- [Download Android apk](https://github.com/seriaati/undoom/releases/latest/download/undoom.apk)
+[Firefox](https://github.com/seriaati/undoom/releases/latest/download/undoom-firefox.xpi) | [Chrome](https://github.com/seriaati/undoom/releases/latest/download/undoom-chrome.zip) | [Android](https://github.com/seriaati/undoom/releases/latest/download/undoom.apk)
+
+## Installing on Chrome
+
+Undoom isn't on the Chrome Web Store, so Chrome has to load it from a folder:
+
+1. Download `undoom-chrome.zip` and extract it to a folder you'll keep. Chrome runs the
+   extension from that folder, so deleting it removes Undoom.
+2. Open `chrome://extensions` and turn on **Developer mode** in the top right.
+3. Click **Load unpacked** and select the extracted folder (the one with `manifest.json` in it).
+
+Chrome won't update Undoom by itself. To update, extract the new zip over the same folder,
+then click the reload button on Undoom's card in `chrome://extensions`. You stay signed in
+and keep your limits.
 
 ## Motive
 
