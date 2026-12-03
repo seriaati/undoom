@@ -1,0 +1,14 @@
+{
+  "description": "Resuming ends the pause at that moment. Usage after it counts toward a fresh session.",
+  "limits": { "sessionMs": 300000, "restMs": 3600000 },
+  "events": [
+    { "kind": "pause", "eventId": "a:1", "at": 0, "until": 7200000 },
+    { "kind": "usage", "eventId": "a:2", "startAt": 200000, "durationMs": 100000 },
+    { "kind": "resume", "eventId": "b:1", "at": 1000000 },
+    { "kind": "usage", "eventId": "a:3", "startAt": 1500000, "durationMs": 300000 }
+  ],
+  "expect": [
+    { "at": 500000, "blocked": false, "restUntil": null, "remainingMs": 300000, "pausedUntil": 1000000 },
+    { "at": 2000000, "blocked": true, "restUntil": 5400000, "remainingMs": 0 }
+  ]
+}

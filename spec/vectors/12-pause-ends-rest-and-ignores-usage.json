@@ -1,0 +1,14 @@
+{
+  "description": "A pause ends the rest. Usage during the pause doesn't count, and usage running past its end counts from the end.",
+  "limits": { "sessionMs": 300000, "restMs": 3600000 },
+  "events": [
+    { "kind": "usage", "eventId": "a:1", "startAt": 0, "durationMs": 300000 },
+    { "kind": "pause", "eventId": "a:2", "at": 400000, "until": 1300000 },
+    { "kind": "usage", "eventId": "a:3", "startAt": 500000, "durationMs": 600000 },
+    { "kind": "usage", "eventId": "a:4", "startAt": 1200000, "durationMs": 200000 }
+  ],
+  "expect": [
+    { "at": 600000, "blocked": false, "restUntil": null, "remainingMs": 300000, "pausedUntil": 1300000 },
+    { "at": 1400000, "blocked": false, "restUntil": null, "remainingMs": 200000 }
+  ]
+}

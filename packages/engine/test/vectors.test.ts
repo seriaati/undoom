@@ -7,7 +7,8 @@ interface Vector {
   description: string;
   limits: Limits;
   events: EngineEvent[];
-  expect: (Status & { at: number })[];
+  /** `pausedUntil` may be left out when it's null. */
+  expect: (Omit<Status, "pausedUntil"> & { at: number; pausedUntil?: number | null })[];
 }
 
 const dir = join(import.meta.dirname, "../../../spec/vectors");
@@ -17,6 +18,6 @@ test.each(files)("%s", (file) => {
   const vector: Vector = JSON.parse(readFileSync(join(dir, file), "utf8"));
   const state = replay(vector.limits, vector.events);
   for (const { at, ...expected } of vector.expect) {
-    expect(status(state, vector.limits, at), `at ${at}`).toEqual(expected);
+    expect(status(state, vector.limits, at), `at ${at}`).toEqual({ pausedUntil: null, ...expected });
   }
 });
