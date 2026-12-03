@@ -1,3 +1,4 @@
+import { MAX_PAUSE_MS } from "@undoom/engine";
 import { z } from "zod";
 
 const MINUTE = 60_000;
@@ -46,7 +47,24 @@ const unlockEvent = z.object({
   at: z.number().int().nonnegative(),
 });
 
-export const eventSchema = z.discriminatedUnion("kind", [usageEvent, unlockEvent]);
+const pauseEvent = z
+  .object({
+    kind: z.literal("pause"),
+    eventId: id,
+    targetId: id,
+    at: z.number().int().nonnegative(),
+    until: z.number().int().nonnegative(),
+  })
+  .refine((e) => e.until > e.at && e.until - e.at <= MAX_PAUSE_MS, "pauses last at most 2 hours");
+
+const resumeEvent = z.object({
+  kind: z.literal("resume"),
+  eventId: id,
+  targetId: id,
+  at: z.number().int().nonnegative(),
+});
+
+export const eventSchema = z.discriminatedUnion("kind", [usageEvent, unlockEvent, pauseEvent, resumeEvent]);
 export const eventsBodySchema = z.object({ events: z.array(eventSchema).max(1000) });
 
 export type SyncEvent = z.infer<typeof eventSchema>;

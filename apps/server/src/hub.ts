@@ -1,13 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   applyEdit,
-  applyUnlock,
-  applyUsage,
+  applyEvent,
   type Config,
   type ConfigEdit,
   effectiveConfig,
   type EngineEvent,
   emptyConfig,
+  eventTime,
   initialState,
   replay,
   status,
@@ -18,6 +18,8 @@ import type { SyncEvent } from "./schema.ts";
 export interface Snapshot {
   config: Config;
   states: Record<string, TargetState>;
+  /** When each pause of the last day began, so clients can make the next challenge harder. */
+  pauseTimes: number[];
   serverTime: number;
 }
 
@@ -26,6 +28,8 @@ const HOUR = 3_600_000;
 // week, but late offline uploads beyond two days are rare enough to apply approximately.
 const EVENT_RETENTION_MS = 48 * HOUR;
 const COMPACTION_INTERVAL_MS = 24 * HOUR;
+// Covers "today" in any time zone; clients count the pauses since their own midnight.
+const PAUSE_HISTORY_MS = 24 * HOUR;
 
 interface EventRow extends Record<string, SqlStorageValue> {
   event_id: string;
@@ -34,10 +38,18 @@ interface EventRow extends Record<string, SqlStorageValue> {
   duration_ms: number;
 }
 
+// A pause's duration_ms is its length; resume and unlock rows have 0.
 function toEngineEvent(row: EventRow): EngineEvent {
-  return row.kind === "usage"
-    ? { kind: "usage", eventId: row.event_id, startAt: row.time, durationMs: row.duration_ms }
-    : { kind: "unlock", eventId: row.event_id, at: row.time };
+  switch (row.kind) {
+    case "usage":
+      return { kind: "usage", eventId: row.event_id, startAt: row.time, durationMs: row.duration_ms };
+    case "pause":
+      return { kind: "pause", eventId: row.event_id, at: row.time, until: row.time + row.duration_ms };
+    case "resume":
+      return { kind: "resume", eventId: row.event_id, at: row.time };
+    default:
+      return { kind: "unlock", eventId: row.event_id, at: row.time };
+  }
 }
 
 /** One per user: the source of truth for their config and session state. */
@@ -75,7 +87,7 @@ export class UserHub extends DurableObject<Env> {
   async putConfig(edit: ConfigEdit): Promise<Snapshot> {
     const now = Date.now();
     const current = this.materialize(now);
-    const resting = (id: string) => isResting(current, id, now);
+    const resting = (id: string) => isResting(current.config, current.states, id, now);
     this.saveConfig(applyEdit(current.config, edit, resting));
     return this.publish(now);
   }
@@ -84,8 +96,8 @@ export class UserHub extends DurableObject<Env> {
     const now = Date.now();
     const config = this.loadConfig();
     for (const e of events) {
-      const time = e.kind === "usage" ? e.startAt : e.at;
-      const duration = e.kind === "usage" ? e.durationMs : 0;
+      const time = eventTime(e);
+      const duration = e.kind === "usage" ? e.durationMs : e.kind === "pause" ? e.until - e.at : 0;
       const inserted = this.sql.exec(
         "INSERT OR IGNORE INTO events (event_id, target_id, kind, time, duration_ms) VALUES (?, ?, ?, ?, ?)",
         e.eventId,
@@ -94,7 +106,7 @@ export class UserHub extends DurableObject<Env> {
         time,
         duration,
       ).rowsWritten;
-      if (inserted > 0) this.applyLateEvent(config, e, time, duration);
+      if (inserted > 0) this.applyLateEvent(config, e);
     }
     return this.publish(now);
   }
@@ -144,13 +156,20 @@ export class UserHub extends DurableObject<Env> {
   private materialize(now: number): Snapshot {
     let config = this.loadConfig();
     let states = this.computeStates(config);
-    const resting = (id: string) => isResting({ config, states, serverTime: now }, id, now);
+    const resting = (id: string) => isResting(config, states, id, now);
     if (config.targets.some((t) => t.pending !== null && !resting(t.id))) {
       config = { ...effectiveConfig(config, resting), version: config.version + 1 };
       this.saveConfig(config);
       states = this.computeStates(config);
     }
-    return { config, states, serverTime: now };
+    return { config, states, pauseTimes: this.pauseTimes(now), serverTime: now };
+  }
+
+  private pauseTimes(now: number): number[] {
+    return this.sql
+      .exec<{ time: number }>("SELECT DISTINCT time FROM events WHERE kind = 'pause' AND time >= ?", now - PAUSE_HISTORY_MS)
+      .toArray()
+      .map((r) => r.time);
   }
 
   private computeStates(config: Config): Record<string, TargetState> {
@@ -170,13 +189,12 @@ export class UserHub extends DurableObject<Env> {
   }
 
   /** An event older than the compacted window can't be replayed, so it's applied to the base directly. */
-  private applyLateEvent(config: Config, e: SyncEvent, time: number, duration: number): void {
+  private applyLateEvent(config: Config, e: SyncEvent): void {
     const base = this.loadBase(e.targetId);
-    if (time >= base.until) return;
+    if (eventTime(e) >= base.until) return;
     const target = config.targets.find((t) => t.id === e.targetId);
     if (target === undefined) return;
-    const state =
-      e.kind === "usage" ? applyUsage(base.state, target, time, duration) : applyUnlock(base.state);
+    const state = applyEvent(base.state, target, e);
     this.sql.exec(
       "INSERT OR REPLACE INTO base (target_id, state, until) VALUES (?, ?, ?)",
       e.targetId,
@@ -249,9 +267,9 @@ export class UserHub extends DurableObject<Env> {
   }
 }
 
-function isResting(snapshot: Snapshot, targetId: string, now: number): boolean {
-  const target = snapshot.config.targets.find((t) => t.id === targetId);
-  const state = snapshot.states[targetId];
+function isResting(config: Config, states: Record<string, TargetState>, targetId: string, now: number): boolean {
+  const target = config.targets.find((t) => t.id === targetId);
+  const state = states[targetId];
   if (target === undefined || state === undefined) return false;
   return status(state, target, now).blocked;
 }

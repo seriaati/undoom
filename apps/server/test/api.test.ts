@@ -163,6 +163,37 @@ describe("sync", () => {
     });
   });
 
+  test("a pause ends the rest, resume ends the pause, and pause times are reported", async () => {
+    const { token } = await signUp();
+    await call("/api/sync/config", { token, method: "PUT", body: { targets: [reddit], customEntries: [] } });
+    const now = Date.now();
+    const at = now - MIN;
+    const paused = await call("/api/sync/events", {
+      token,
+      body: {
+        events: [
+          { kind: "usage", eventId: "pc:1", targetId: "t1", startAt: now - 10 * MIN, durationMs: 5 * MIN },
+          { kind: "pause", eventId: "pc:2", targetId: "t1", at, until: at + 15 * MIN },
+        ],
+      },
+    });
+    expect(paused.body.states.t1).toMatchObject({ restUntil: null, pausedUntil: at + 15 * MIN });
+    expect(paused.body.pauseTimes).toEqual([at]);
+
+    const resumed = await call("/api/sync/events", {
+      token,
+      body: { events: [{ kind: "resume", eventId: "pc:3", targetId: "t1", at: now }] },
+    });
+    expect(resumed.body.states.t1.pausedUntil).toBe(now);
+  });
+
+  test("pauses longer than 2 hours are rejected", async () => {
+    const { token } = await signUp();
+    const now = Date.now();
+    const events = [{ kind: "pause", eventId: "pc:1", targetId: "t1", at: now, until: now + 121 * MIN }];
+    expect((await call("/api/sync/events", { token, body: { events } })).status).toBe(400);
+  });
+
   test("invalid config is rejected", async () => {
     const { token } = await signUp();
     const bad = { targets: [{ ...reddit, sessionMs: 1 }], customEntries: [] };
