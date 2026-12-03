@@ -58,6 +58,7 @@ export const HourglassIcon = () => (
 );
 export const MoonIcon = () => <Icon d="M12 3a6 6 0 0 0 9 9a9 9 0 1 1-9-9z" />;
 export const PlayIcon = () => <Icon d="M7 4l12 8-12 8z" />;
+export const PauseIcon = () => <Icon d="M8 5v14M16 5v14" />;
 export const LogOutIcon = () => <Icon d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />;
 export const UnlockIcon = () => <Icon d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 9.9-1" />;
 export const ListIcon = () => <Icon d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />;
@@ -152,6 +153,7 @@ const PILL: Record<Timer["phase"], { text: string; icon: typeof MoonIcon }> = {
   resting: { text: "Resting", icon: MoonIcon },
   session: { text: "In session", icon: PlayIcon },
   ready: { text: "Ready", icon: CheckIcon },
+  paused: { text: "Paused", icon: PauseIcon },
 };
 
 export function Pill({ phase, iconOnly = false }: { phase: Timer["phase"]; iconOnly?: boolean }) {

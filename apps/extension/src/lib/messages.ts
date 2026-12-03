@@ -10,6 +10,7 @@ export interface View {
   desired: ConfigEdit;
   statuses: Record<string, Status>;
   unsynced: boolean;
+  pausesToday: number;
 }
 
 export interface Result {
@@ -22,6 +23,7 @@ export type Request =
   | { type: "signOut" }
   | { type: "addPasskey" }
   | { type: "saveConfig"; edit: ConfigEdit }
-  | { type: "unlock"; targetId: string };
+  | { type: "pause"; targetIds: string[]; durationMs: number }
+  | { type: "resume"; targetIds: string[] };
 
 export type Response<R extends Request> = R extends { type: "view" } ? View : Result;

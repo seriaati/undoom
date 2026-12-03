@@ -185,7 +185,7 @@ input.full { width: 100%; }
 .pill.icon-only { padding: 6px; }
 .pill.session { background: var(--accent-soft); color: var(--accent); }
 .pill.resting { background: var(--rest-soft); color: var(--rest); }
-.pill.ready { background: var(--bg); color: var(--muted); }
+.pill.ready, .pill.paused { background: var(--bg); color: var(--muted); }
 .count {
   font-variant-numeric: tabular-nums;
   font-weight: 800;
@@ -194,6 +194,7 @@ input.full { width: 100%; }
   transition: color 0.3s;
 }
 .count.resting { color: var(--rest); }
+.count.paused { color: var(--muted); }
 .big {
   display: flex;
   align-items: baseline;
@@ -215,6 +216,7 @@ input.full { width: 100%; }
   transition: width 1s linear, background-color 0.3s;
 }
 .progress.resting > i { background: var(--rest); }
+.progress.paused > i { background: var(--muted); }
 
 .topbar {
   display: flex;
@@ -422,19 +424,20 @@ a.back {
   gap: 6px;
   text-decoration: none;
 }
-.unlock {
+.pause-challenge {
   display: grid;
   gap: 8px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
   animation: rise 0.25s ease-out;
 }
-.unlock-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+dialog .pause-challenge { padding-top: 0; border-top: none; }
+.challenge-text {
+  font-size: 16px;
+  line-height: 1.6;
+  word-spacing: 0.4em;
+  user-select: none;
 }
-.unlock-row input { width: 88px; }
 
 .popup {
   width: 300px;

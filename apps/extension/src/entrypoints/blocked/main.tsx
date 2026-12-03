@@ -1,51 +1,18 @@
 import catalog from "@undoom/catalog";
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@/assets/style.css";
 import { ArrowLeftIcon, Brand, Countdown, Tile, UnlockIcon } from "@/components/ui";
 import { parseBlockPage } from "@/lib/block";
+import { PauseChallenge } from "@/components/pause";
 import { send, useView } from "@/lib/client";
 import { limitTimer, targetEntries, targetName } from "@/lib/format";
-import { isCorrect, newQuestion } from "@/lib/question";
 
 const { targetId, url } = parseBlockPage(location.search, location.hash);
 
-function Unlock({ onUnlock }: { onUnlock: () => void }) {
-  const [question, setQuestion] = useState(newQuestion);
-  const [answer, setAnswer] = useState("");
-  const [wrong, setWrong] = useState(false);
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (isCorrect(question, answer)) {
-      void send({ type: "unlock", targetId }).then(onUnlock);
-      return;
-    }
-    setQuestion(newQuestion());
-    setAnswer("");
-    setWrong(true);
-  }
-
-  return (
-    <form className="unlock" onSubmit={submit}>
-      <h2>Emergency unlock</h2>
-      <p className="muted">This ends the rest and starts a new session.</p>
-      <div className="unlock-row">
-        <label htmlFor="answer">{question.text} =</label>
-        <input id="answer" inputMode="numeric" autoComplete="off" value={answer} onChange={(e) => setAnswer(e.target.value)} />
-        <button type="submit" className="primary">
-          <UnlockIcon />
-          Unlock
-        </button>
-      </div>
-      {wrong && <p className="error">Not quite. Try this one.</p>}
-    </form>
-  );
-}
-
 function Blocked() {
   const [view, refresh] = useView();
-  const [unlocking, setUnlocking] = useState(false);
+  const [pausing, setPausing] = useState(false);
   if (view === null) return null;
 
   const target = view.config.targets.find((t) => t.id === targetId);
@@ -64,10 +31,14 @@ function Blocked() {
             <h1>{name} is resting</h1>
           </div>
           <Countdown timer={limitTimer(status, target, view.now)} />
-          {unlocking ? (
-            <Unlock onUnlock={refresh} />
+          {pausing ? (
+            <PauseChallenge
+              title={`Pause ${name}`}
+              pausesToday={view.pausesToday}
+              onPause={(durationMs) => void send({ type: "pause", targetIds: [targetId], durationMs }).then(refresh)}
+            />
           ) : (
-            <button className="muted inline" onClick={() => setUnlocking(true)}>
+            <button className="muted inline" onClick={() => setPausing(true)}>
               <UnlockIcon />
               I need it now
             </button>

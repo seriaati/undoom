@@ -7,6 +7,7 @@ import {
   currentConfig,
   type Device,
   offsetFrom,
+  pausesToday,
   type Segment,
   statuses,
   type SyncEvent,
@@ -77,7 +78,7 @@ describe("track", () => {
     expect(d.segment).toBeNull();
     const now = T0 + 65_000;
     const st = statuses(d, d.snapshot.config, now);
-    expect(st.t1).toEqual({ blocked: true, restUntil: T0 + 60_000 + 10 * MIN, remainingMs: 0 });
+    expect(st.t1).toEqual({ blocked: true, restUntil: T0 + 60_000 + 10 * MIN, remainingMs: 0, pausedUntil: null });
     expect(blockingTarget(d.snapshot.config, catalog, st, "https://old.reddit.com/r/all")).toBe("t1");
     expect(blockingTarget(d.snapshot.config, catalog, st, "https://example.com/")).toBeNull();
   });
@@ -100,8 +101,8 @@ describe("track", () => {
 
 describe("blockRules", () => {
   const page = "moz-extension://id/blocked.html";
-  const blocked = { blocked: true, restUntil: T0 + MIN, remainingMs: 0 };
-  const open = { blocked: false, restUntil: null, remainingMs: MIN };
+  const blocked = { blocked: true, restUntil: T0 + MIN, remainingMs: 0, pausedUntil: null };
+  const open = { blocked: false, restUntil: null, remainingMs: MIN, pausedUntil: null };
 
   test("redirects each entry of a blocked target, keeping the original URL", () => {
     const youtube = { ...reddit, id: "t2", entryIds: ["youtube"], excludeDomains: ["gaming.youtube.com"] };
@@ -156,16 +157,38 @@ describe("currentConfig", () => {
     expect(currentConfig(d, T0 + 10 * MIN).targets[0]).toMatchObject({ sessionMs: 30 * MIN, pending: null });
   });
 
-  test("unlock events in the queue end the rest", () => {
-    const d = device({ targets: [reddit] }, { queue: [{ kind: "unlock", eventId: "d:1", targetId: "t1", at: T0 + MIN }] });
+  test("pause events in the queue end the rest", () => {
+    const pause: SyncEvent = { kind: "pause", eventId: "d:1", targetId: "t1", at: T0 + MIN, until: T0 + 16 * MIN };
+    const d = device({ targets: [reddit] }, { queue: [pause] });
     d.snapshot.states.t1 = { usedMs: 0, lastActiveAt: T0, restUntil: T0 + 10 * MIN };
-    expect(statuses(d, d.snapshot.config, T0 + 2 * MIN).t1).toMatchObject({ blocked: false, remainingMs: MIN });
+    expect(statuses(d, d.snapshot.config, T0 + 2 * MIN).t1).toMatchObject({ blocked: false, pausedUntil: T0 + 16 * MIN });
+  });
+
+  test("paused targets aren't tracked", () => {
+    const pause: SyncEvent = { kind: "pause", eventId: "d:1", targetId: "t1", at: T0, until: T0 + 15 * MIN };
+    const d = run(device({ targets: [reddit] }, { queue: [pause] }), "reddit.com", T0, 120);
+    expect(d.queue).toEqual([pause]);
+    expect(d.segment).toBeNull();
+  });
+
+  test("pausesToday counts unsent pauses and a multi-target pause once", () => {
+    const today = new Date(T0).setHours(0, 0, 0, 0);
+    const queue: SyncEvent[] = ["t1", "g1"].map((targetId, i) => ({
+      kind: "pause",
+      eventId: `d:${i}`,
+      targetId,
+      at: T0,
+      until: T0 + 15 * MIN,
+    }));
+    const d = device({ targets: [reddit, social] }, { queue });
+    d.snapshot.pauseTimes = [today - 1, today + 1];
+    expect(pausesToday(d, T0)).toBe(2);
   });
 });
 
 describe("sync helpers", () => {
   test("acknowledge keeps events queued during the upload", () => {
-    const e = (n: number): SyncEvent => ({ kind: "unlock", eventId: `d:${n}`, targetId: "t1", at: n });
+    const e = (n: number): SyncEvent => ({ kind: "resume", eventId: `d:${n}`, targetId: "t1", at: n });
     expect(acknowledge([e(1), e(2), e(3)], [e(1), e(2)])).toEqual([e(3)]);
   });
 

@@ -21,7 +21,7 @@ export function formatMinutes(ms: number): string {
 }
 
 export interface Timer {
-  phase: "resting" | "session" | "ready";
+  phase: "resting" | "session" | "ready" | "paused";
   /** What the big countdown shows. */
   ms: number;
   label: string;
@@ -30,6 +30,9 @@ export interface Timer {
 }
 
 export function limitTimer(status: Status | undefined, target: Limits, now: number): Timer {
+  if (status?.pausedUntil != null) {
+    return { phase: "paused", ms: status.pausedUntil - now, label: "until the pause ends", progress: 1 };
+  }
   if (status?.blocked && status.restUntil !== null) {
     const left = status.restUntil - now;
     return { phase: "resting", ms: left, label: "until the next session", progress: clamp(1 - left / target.restMs) };

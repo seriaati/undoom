@@ -1,5 +1,5 @@
 import catalog from "@undoom/catalog";
-import { type ConfigEdit, desiredEdit } from "@undoom/engine";
+import { type ConfigEdit, desiredEdit, MAX_PAUSE_MS } from "@undoom/engine";
 import { type Browser, browser } from "wxt/browser";
 import { defineBackground } from "wxt/utils/define-background";
 import { API_URL } from "@/lib/env";
@@ -14,6 +14,7 @@ import {
   emptySnapshot,
   hostOf,
   type NewSyncEvent,
+  pausesToday,
   type Segment,
   type Snapshot,
   statuses,
@@ -307,6 +308,7 @@ function start() {
       desired: s.pendingEdit ?? desiredEdit(d.snapshot.config),
       statuses: statuses(d, config, t),
       unsynced: s.queue.length > 0 || s.pendingEdit !== null,
+      pausesToday: pausesToday(d, t),
     };
   }
 
@@ -323,12 +325,21 @@ function start() {
       case "saveConfig":
         save({ pendingEdit: message.edit });
         return { error: await sendPendingEdit(true) };
-      case "unlock":
-        enqueue([{ kind: "unlock", targetId: message.targetId, at: now() }]);
+      case "pause": {
+        const at = now();
+        const until = at + Math.min(message.durationMs, MAX_PAUSE_MS);
+        enqueue(message.targetIds.map((targetId) => ({ kind: "pause", targetId, at, until })));
         void flush(true);
-        // The block page navigates back as soon as this returns, which the old rules would redirect.
+        // The block page offers a way back as soon as this returns, which the old rules would redirect.
         await syncBlockRules();
         return { error: null };
+      }
+      case "resume": {
+        const at = now();
+        enqueue(message.targetIds.map((targetId) => ({ kind: "resume", targetId, at })));
+        void flush(true);
+        return { error: null };
+      }
     }
   }
 

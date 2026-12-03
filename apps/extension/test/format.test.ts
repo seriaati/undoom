@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { parseBlockPage, blockPageUrl } from "../src/lib/block.ts";
 import { formatCountdown, formatMinutes, limitTimer, pendingText, targetName } from "../src/lib/format.ts";
-import { isCorrect, newQuestion } from "../src/lib/question.ts";
 
 const MIN = 60_000;
 
@@ -23,22 +22,27 @@ describe("limitTimer", () => {
   const limits = { sessionMs: 15 * MIN, restMs: 60 * MIN };
 
   test("resting counts down to the next session and fills as the rest passes", () => {
-    const timer = limitTimer({ blocked: true, restUntil: 45 * MIN, remainingMs: 0 }, limits, 0);
+    const timer = limitTimer({ blocked: true, restUntil: 45 * MIN, remainingMs: 0, pausedUntil: null }, limits, 0);
     expect(timer).toEqual({ phase: "resting", ms: 45 * MIN, label: "until the next session", progress: 0.25 });
   });
 
   test("in session drains with the time left", () => {
-    const timer = limitTimer({ blocked: false, restUntil: null, remainingMs: 6 * MIN }, limits, 0);
+    const timer = limitTimer({ blocked: false, restUntil: null, remainingMs: 6 * MIN, pausedUntil: null }, limits, 0);
     expect(timer).toEqual({ phase: "session", ms: 6 * MIN, label: "left of 15 min", progress: 0.4 });
   });
 
   test("ready shows a whole session", () => {
-    const timer = limitTimer({ blocked: false, restUntil: null, remainingMs: 15 * MIN }, limits, 0);
+    const timer = limitTimer({ blocked: false, restUntil: null, remainingMs: 15 * MIN, pausedUntil: null }, limits, 0);
     expect(timer).toEqual({ phase: "ready", ms: 15 * MIN, label: "per session", progress: 1 });
   });
 
+  test("paused counts down to the end of the pause", () => {
+    const timer = limitTimer({ blocked: false, restUntil: null, remainingMs: 15 * MIN, pausedUntil: 10 * MIN }, limits, 0);
+    expect(timer).toEqual({ phase: "paused", ms: 10 * MIN, label: "until the pause ends", progress: 1 });
+  });
+
   test("a rest longer than the current setting keeps the bar empty", () => {
-    expect(limitTimer({ blocked: true, restUntil: 90 * MIN, remainingMs: 0 }, limits, 0).progress).toBe(0);
+    expect(limitTimer({ blocked: true, restUntil: 90 * MIN, remainingMs: 0, pausedUntil: null }, limits, 0).progress).toBe(0);
   });
 });
 
@@ -76,18 +80,5 @@ describe("block page URL", () => {
 
   test("only offers web pages as the way back", () => {
     expect(parseBlockPage("?target=t1", "#javascript:alert(1)").url).toBeNull();
-  });
-});
-
-describe("question", () => {
-  test("answers check out", () => {
-    for (let i = 0; i < 50; i++) {
-      const q = newQuestion();
-      const [a, op, b] = q.text.split(" ");
-      expect(q.answer).toBe(op === "×" ? Number(a) * Number(b) : Number(a) + Number(b));
-      expect(isCorrect(q, ` ${q.answer} `)).toBe(true);
-      expect(isCorrect(q, String(q.answer + 1))).toBe(false);
-      expect(isCorrect(q, "")).toBe(false);
-    }
   });
 });

@@ -6,6 +6,7 @@ import {
   effectiveConfig,
   type Entry,
   initialState,
+  pausesSince,
   replay,
   type Status,
   status,
@@ -18,12 +19,15 @@ import { blockPageUrl } from "./block.ts";
 export interface Snapshot {
   config: Config;
   states: Record<string, TargetState>;
+  /** Missing in snapshots saved before pauses existed. */
+  pauseTimes?: number[];
   serverTime: number;
 }
 
 export type SyncEvent =
   | { kind: "usage"; eventId: string; targetId: string; startAt: number; durationMs: number }
-  | { kind: "unlock"; eventId: string; targetId: string; at: number };
+  | { kind: "pause"; eventId: string; targetId: string; at: number; until: number }
+  | { kind: "resume"; eventId: string; targetId: string; at: number };
 
 type WithoutId<E> = E extends SyncEvent ? Omit<E, "eventId"> : never;
 export type NewSyncEvent = WithoutId<SyncEvent>;
@@ -49,7 +53,12 @@ export interface Usage {
   durationMs: number;
 }
 
-export const emptySnapshot: Snapshot = { config: { version: 0, targets: [], customEntries: [] }, states: {}, serverTime: 0 };
+export const emptySnapshot: Snapshot = {
+  config: { version: 0, targets: [], customEntries: [] },
+  states: {},
+  pauseTimes: [],
+  serverTime: 0,
+};
 
 export const SEGMENT_MAX_MS = 10_000;
 // Ticks are 1 s apart, so a longer gap means the timer was suspended, e.g. while the computer slept.
@@ -75,6 +84,12 @@ export function currentConfig(d: Device, now: number): Config {
 
 export function statuses(d: Device, config: Config, now: number): Record<string, Status> {
   return Object.fromEntries(config.targets.map((t) => [t.id, status(targetState(d, t), t, now)]));
+}
+
+/** Pauses since local midnight, including ones not yet sent. */
+export function pausesToday(d: Device, now: number): number {
+  const queued = d.queue.flatMap((e) => (e.kind === "pause" ? [e.at] : []));
+  return pausesSince([...(d.snapshot.pauseTimes ?? []), ...queued], new Date(now).setHours(0, 0, 0, 0));
 }
 
 export function hostOf(url: string): string | null {
@@ -159,7 +174,7 @@ export function track(
     host === null
       ? []
       : targetsForHost(config, catalog, host)
-          .filter((t) => !before[t.id]?.blocked)
+          .filter((t) => !before[t.id]?.blocked && before[t.id]?.pausedUntil == null)
           .map((t) => t.id);
 
   const closed: Segment[] = [];

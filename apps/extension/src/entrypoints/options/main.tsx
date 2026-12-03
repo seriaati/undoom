@@ -16,12 +16,15 @@ import {
   ListIcon,
   Logo,
   LogOutIcon,
+  PauseIcon,
   Pill,
+  PlayIcon,
   PlusIcon,
   Tile,
   TrashIcon,
   UserIcon,
 } from "@/components/ui";
+import { PauseChallenge } from "@/components/pause";
 import { send, useView } from "@/lib/client";
 import {
   entryForDomain,
@@ -272,18 +275,42 @@ function Editor({ view, target, onSaved, onClose }: { view: View; target: Target
   );
 }
 
+function PauseDialog({ view, title, targetIds, onClose }: { view: View; title: string; targetIds: string[]; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+
+  async function pause(durationMs: number) {
+    await send({ type: "pause", targetIds, durationMs });
+    dialog.current?.close();
+  }
+
+  return (
+    <dialog ref={dialog} className="editor" onClose={onClose}>
+      <div className="dialog-head">
+        <span />
+        <button type="button" className="icon-button" aria-label="Close" onClick={() => dialog.current?.close()}>
+          <CloseIcon />
+        </button>
+      </div>
+      <PauseChallenge title={title} pausesToday={view.pausesToday} onPause={(ms) => void pause(ms)} />
+    </dialog>
+  );
+}
+
 function LimitCard({
   view,
   target,
   entries,
   index,
   onEdit,
+  onPause,
 }: {
   view: View;
   target: Target;
   entries: Entry[];
   index: number;
   onEdit: () => void;
+  onPause: () => void;
 }) {
   const name = targetName(target, entries);
   const timer = limitTimer(view.statuses[target.id], target, view.now);
@@ -305,6 +332,16 @@ function LimitCard({
       <Countdown timer={timer} />
       <div className="card-foot muted small">
         <Durations sessionMs={target.sessionMs} restMs={target.restMs} />
+        <span className="spacer" />
+        {timer.phase === "paused" ? (
+          <button className="icon-button" aria-label={`Resume ${name}`} title="Resume" onClick={() => void send({ type: "resume", targetIds: [target.id] })}>
+            <PlayIcon />
+          </button>
+        ) : (
+          <button className="icon-button" aria-label={`Pause ${name}`} title="Pause" onClick={onPause}>
+            <PauseIcon />
+          </button>
+        )}
         {editable && (
           <button className="icon-button" aria-label={`Edit ${name}`} title="Edit" onClick={onEdit}>
             <EditIcon />
@@ -320,6 +357,7 @@ function Options() {
   const [view, refresh] = useView();
   const [tab, setTab] = useState<"limits" | "account">("limits");
   const [editing, setEditing] = useState<Target | "new" | null>(null);
+  const [pausing, setPausing] = useState<Target | "all" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (view === null) return null;
@@ -351,6 +389,8 @@ function Options() {
   }
 
   const entries = [...catalog, ...view.config.customEntries];
+  const targetIds = view.config.targets.map((t) => t.id);
+  const pausedIds = targetIds.filter((id) => view.statuses[id]?.pausedUntil != null);
 
   return (
     <>
@@ -371,6 +411,18 @@ function Options() {
         </nav>
         <span className="spacer" />
         {view.unsynced && <span className="muted small">Some changes haven't synced yet</span>}
+        {targetIds.length > 0 &&
+          (pausedIds.length === targetIds.length ? (
+            <button className="outline small" onClick={() => void send({ type: "resume", targetIds: pausedIds })}>
+              <PlayIcon />
+              Resume all
+            </button>
+          ) : (
+            <button className="outline small" onClick={() => setPausing("all")}>
+              <PauseIcon />
+              Pause all
+            </button>
+          ))}
         <button className="primary small" disabled={!view.loaded} onClick={() => setEditing("new")}>
           <PlusIcon />
           Add limit
@@ -403,7 +455,15 @@ function Options() {
         ) : (
           <div className="cards">
             {view.config.targets.map((t, i) => (
-              <LimitCard key={t.id} view={view} target={t} entries={entries} index={i} onEdit={() => setEditing(t)} />
+              <LimitCard
+                key={t.id}
+                view={view}
+                target={t}
+                entries={entries}
+                index={i}
+                onEdit={() => setEditing(t)}
+                onPause={() => setPausing(t)}
+              />
             ))}
           </div>
         )}
@@ -415,6 +475,14 @@ function Options() {
           target={editing === "new" ? null : editing}
           onSaved={refresh}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {pausing !== null && (
+        <PauseDialog
+          view={view}
+          title={pausing === "all" ? "Pause all limits" : `Pause ${targetName(pausing, entries)}`}
+          targetIds={pausing === "all" ? targetIds : [pausing.id]}
+          onClose={() => setPausing(null)}
         />
       )}
     </>
