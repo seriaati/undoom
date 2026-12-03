@@ -7,7 +7,6 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,15 +24,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,11 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.random.Random
 
 class BlockActivity : ComponentActivity() {
     companion object {
@@ -70,19 +62,6 @@ class BlockActivity : ComponentActivity() {
     }
 }
 
-private data class Question(val text: String, val answer: Int)
-
-// Same sums as newQuestion in the extension's question.ts.
-private fun newQuestion(): Question = if (Random.nextBoolean()) {
-    val a = Random.nextInt(3, 13)
-    val b = Random.nextInt(3, 13)
-    Question("$a × $b", a * b)
-} else {
-    val a = Random.nextInt(12, 90)
-    val b = Random.nextInt(12, 90)
-    Question("$a + $b", a + b)
-}
-
 @Composable
 private fun BlockScreen(targetId: String, close: () -> Unit) {
     val saved by Repo.saved.collectAsState()
@@ -96,10 +75,10 @@ private fun BlockScreen(targetId: String, close: () -> Unit) {
     val restUntil = status?.restUntil
     if (target == null || restUntil == null) return
 
-    var showUnlock by remember { mutableStateOf(false) }
+    var showPause by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
 
-    // Scrolls so the open keyboard can't push the unlock field off screen; heightIn keeps the card centred otherwise.
+    // Scrolls so the open keyboard can't push the challenge field off screen; heightIn keeps the card centred otherwise.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Box(
             Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().heightIn(min = maxHeight).padding(horizontal = 16.dp, vertical = 24.dp),
@@ -114,12 +93,15 @@ private fun BlockScreen(targetId: String, close: () -> Unit) {
                     }
                     Countdown(restUntil - now, "until the next session", colors.error, fontSize = 40.sp)
                     Bar(1f - (restUntil - now).toFloat() / target.restMs, colors.error)
-                    AnimatedContent(showUnlock, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "unlock") { unlocking ->
-                        if (unlocking) {
-                            Unlock { Repo.unlock(target.id) }
+                    AnimatedContent(showPause, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "pause") { pausing ->
+                        if (pausing) {
+                            Column {
+                                HorizontalDivider(Modifier.padding(bottom = 16.dp), color = colors.outlineVariant)
+                                PauseChallenge("Pause ${displayName(target, saved)}") { Repo.pause(listOf(target.id), it) }
+                            }
                         } else {
                             TextButton(
-                                onClick = { showUnlock = true },
+                                onClick = { showPause = true },
                                 contentPadding = PaddingValues(vertical = 8.dp),
                                 colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
                             ) { IconLabel(R.drawable.ic_lock_open, "I need it now") }
@@ -128,41 +110,5 @@ private fun BlockScreen(targetId: String, close: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun Unlock(unlock: () -> Unit) {
-    var question by remember { mutableStateOf(newQuestion()) }
-    var answer by remember { mutableStateOf("") }
-    var wrong by remember { mutableStateOf(false) }
-
-    fun submit() {
-        if (answer.toIntOrNull() == question.answer) {
-            unlock()
-        } else {
-            wrong = true
-            question = newQuestion()
-            answer = ""
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider(Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        Text("Emergency unlock", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Text("This ends the rest and starts a new session.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${question.text} =")
-            OutlinedTextField(
-                value = answer,
-                onValueChange = { answer = it.filter(Char::isDigit) },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-            )
-            Button(onClick = ::submit) { IconLabel(R.drawable.ic_lock_open, "Unlock") }
-        }
-        AnimatedVisibility(wrong) { Text("Not quite. Try this one.", color = MaterialTheme.colorScheme.error) }
     }
 }

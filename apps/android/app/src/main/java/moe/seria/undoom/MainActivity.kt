@@ -104,6 +104,7 @@ private sealed interface Screen {
     data object Targets : Screen
     data object Account : Screen
     data class Edit(val targetId: String?) : Screen
+    data class Pause(val targetIds: List<String>, val title: String) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -134,6 +135,7 @@ private fun App(activity: MainActivity, resumes: Int) {
             Screen.Targets -> TargetsScreen(activity, resumes, saved, open = { screen = it })
             Screen.Account -> AccountScreen(activity, token, back = { screen = Screen.Targets })
             is Screen.Edit -> EditScreen(activity, saved, s.targetId, done = { screen = Screen.Targets })
+            is Screen.Pause -> PauseScreen(s, back = { screen = Screen.Targets })
         }
     }
 }
@@ -217,6 +219,7 @@ private fun TargetsScreen(activity: MainActivity, resumes: Int, saved: Saved, op
     val now = rememberNow()
     val enabled = remember(resumes) { serviceEnabled(activity) }
     val targets = Repo.effective(saved, now).targets
+    val pausedIds = targets.filter { status(Repo.localState(it, saved), it.limits, now).pausedUntil != null }.map { it.id }
     val update by Updater.available.collectAsState()
     LaunchedEffect(resumes) { Updater.check() }
     Scaffold(
@@ -228,6 +231,24 @@ private fun TargetsScreen(activity: MainActivity, resumes: Int, saved: Saved, op
             ) {
                 Logo(32.dp)
                 Text("Undoom", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.02).em)
+                if (targets.isNotEmpty()) {
+                    val allPaused = pausedIds.size == targets.size
+                    OutlinedIconButton(
+                        onClick = {
+                            if (allPaused) Repo.resume(pausedIds) else open(Screen.Pause(targets.map { it.id }, "Pause all limits"))
+                        },
+                        colors = IconButtonDefaults.outlinedIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Icon(
+                            painterResource(if (allPaused) R.drawable.ic_play else R.drawable.ic_pause),
+                            contentDescription = if (allPaused) "Resume all" else "Pause all",
+                        )
+                    }
+                }
                 OutlinedIconButton(
                     onClick = { open(Screen.Account) },
                     colors = IconButtonDefaults.outlinedIconButtonColors(
@@ -260,7 +281,14 @@ private fun TargetsScreen(activity: MainActivity, resumes: Int, saved: Saved, op
             if (!enabled) item(key = "onboarding") { Box(Modifier.animateItem()) { Onboarding(activity) } }
             if (targets.isEmpty()) item(key = "empty") { Box(Modifier.animateItem()) { EmptyState() } }
             items(targets, key = { it.id }) { target ->
-                LimitCard(target, saved, now, onClick = { open(Screen.Edit(target.id)) }, Modifier.animateItem())
+                LimitCard(
+                    target,
+                    saved,
+                    now,
+                    onClick = { open(Screen.Edit(target.id)) },
+                    onPause = { open(Screen.Pause(listOf(target.id), "Pause ${displayName(target, saved)}")) },
+                    Modifier.animateItem(),
+                )
             }
         }
     }
@@ -283,17 +311,20 @@ private enum class Phase(val label: String, @DrawableRes val icon: Int) {
     Resting("Resting", R.drawable.ic_moon),
     Session("In session", R.drawable.ic_play),
     Ready("Ready", R.drawable.ic_check),
+    Paused("Paused", R.drawable.ic_pause),
 }
 
 @Composable
-private fun LimitCard(target: Target, saved: Saved, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun LimitCard(target: Target, saved: Saved, now: Long, onClick: () -> Unit, onPause: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val name = displayName(target, saved)
     val members = targetEntries(target, saved)
     val status = status(Repo.localState(target, saved), target.limits, now)
     val restUntil = status.restUntil
+    val pausedUntil = status.pausedUntil
     val ready = restUntil == null && status.remainingMs >= target.sessionMs
     val phase = when {
+        pausedUntil != null -> Phase.Paused
         restUntil != null -> Phase.Resting
         ready -> Phase.Ready
         else -> Phase.Session
@@ -309,16 +340,27 @@ private fun LimitCard(target: Target, saved: Saved, now: Long, onClick: () -> Un
                 Pill(phase)
             }
             Identifiers(members)
-            if (restUntil != null) {
+            if (pausedUntil != null) {
+                Countdown(pausedUntil - now, "until the pause ends", colors.onSurfaceVariant)
+            } else if (restUntil != null) {
                 Countdown(restUntil - now, "until the next session", colors.error)
                 Bar(1f - (restUntil - now).toFloat() / target.restMs, colors.error)
             } else if (!ready) {
                 Countdown(status.remainingMs, "left of ${formatLimit(target.sessionMs)}", colors.onSurface)
                 Bar(status.remainingMs.toFloat() / target.sessionMs, colors.primary)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 IconText(R.drawable.ic_hourglass, formatLimit(target.sessionMs), "Session")
                 IconText(R.drawable.ic_moon, formatLimit(target.restMs), "Rest")
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { if (pausedUntil != null) Repo.resume(listOf(target.id)) else onPause() }, Modifier.size(32.dp)) {
+                    Icon(
+                        painterResource(if (pausedUntil != null) R.drawable.ic_play else R.drawable.ic_pause),
+                        contentDescription = if (pausedUntil != null) "Resume" else "Pause",
+                        Modifier.size(18.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
             }
             pendingText(target, saved)?.let { Muted(it) }
         }
@@ -367,7 +409,7 @@ private fun Pill(phase: Phase) {
     val (background, content) = when (phase) {
         Phase.Resting -> colors.errorContainer to colors.error
         Phase.Session -> colors.primaryContainer to colors.primary
-        Phase.Ready -> colors.background to colors.onSurfaceVariant
+        Phase.Ready, Phase.Paused -> colors.background to colors.onSurfaceVariant
     }
     val animatedBackground by animateColorAsState(background, label = "pill background")
     val animatedContent by animateColorAsState(content, label = "pill content")
@@ -460,6 +502,31 @@ private fun AccountScreen(activity: MainActivity, token: String, back: () -> Uni
                 }
             }
             AnimatedVisibility(message != null) { Text(message.orEmpty(), Modifier.padding(horizontal = 16.dp)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PauseScreen(screen: Screen.Pause, back: () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+    ) { padding ->
+        OutlinedCard(Modifier.padding(padding).padding(horizontal = 16.dp).fillMaxWidth()) {
+            Box(Modifier.padding(16.dp)) {
+                PauseChallenge(screen.title) {
+                    Repo.pause(screen.targetIds, it)
+                    back()
+                }
+            }
         }
     }
 }

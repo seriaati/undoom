@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.AtomicFile
 import java.io.File
 import java.io.IOException
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +36,13 @@ val json = Json {
 }
 
 @Serializable
-data class Snapshot(val config: Config, val states: Map<String, TargetState>, val serverTime: Long)
+data class Snapshot(
+    val config: Config,
+    val states: Map<String, TargetState>,
+    val serverTime: Long,
+    /** When each pause of the last day began. */
+    val pauseTimes: List<Long> = emptyList(),
+)
 
 @Serializable
 data class Saved(
@@ -115,9 +123,24 @@ object Repo {
         s.copy(seq = seq, queue = s.queue + added)
     }
 
-    fun unlock(targetId: String) {
-        record { device, next -> listOf(Unlock("$device:${next()}", targetId, now())) }
+    fun pause(targetIds: List<String>, durationMs: Long) {
+        val at = now()
+        val until = at + durationMs.coerceAtMost(MAX_PAUSE_MS)
+        record { device, next -> targetIds.map { Pause("$device:${next()}", it, at, until) } }
         flush()
+    }
+
+    fun resume(targetIds: List<String>) {
+        val at = now()
+        record { device, next -> targetIds.map { Resume("$device:${next()}", it, at) } }
+        flush()
+    }
+
+    /** Pauses since local midnight, including ones not yet sent. */
+    fun pausesToday(s: Saved = _saved.value): Int {
+        val midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + s.offset
+        val queued = s.queue.filterIsInstance<Pause>().map { it.at }
+        return pausesSince(s.snapshot?.pauseTimes.orEmpty() + queued, midnight)
     }
 
     /** Applies the edit locally right away (so it's enforced offline) and queues it for the server. */

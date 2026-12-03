@@ -91,6 +91,7 @@ class UndoomService : AccessibilityService() {
         val now = Repo.now(saved)
         val pkg = foreground.takeIf { saved.token != null && screenActive() }
         val targets = pkg?.let { targetsForPackage(Repo.effective(saved, now), Repo.catalog, it) }.orEmpty()
+            .filter { status(Repo.localState(it, saved), it.limits, now).pausedUntil == null }
         val ids = targets.map { it.id }
 
         segment?.let {

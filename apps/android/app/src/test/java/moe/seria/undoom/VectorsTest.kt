@@ -15,10 +15,11 @@ class VectorsTest {
         val startAt: Long = 0,
         val durationMs: Long = 0,
         val at: Long = 0,
+        val until: Long = 0,
     )
 
     @Serializable
-    data class Expected(val at: Long, val blocked: Boolean, val restUntil: Long?, val remainingMs: Long)
+    data class Expected(val at: Long, val blocked: Boolean, val restUntil: Long?, val remainingMs: Long, val pausedUntil: Long? = null)
 
     @Serializable
     data class Vector(val description: String, val limits: VectorLimits, val events: List<VectorEvent>, val expect: List<Expected>)
@@ -34,11 +35,16 @@ class VectorsTest {
             val vector = Json.decodeFromString<Vector>(file.readText())
             val limits = Limits(vector.limits.sessionMs, vector.limits.restMs)
             val events = vector.events.map {
-                if (it.kind == "usage") Usage(it.eventId, "t", it.startAt, it.durationMs) else Unlock(it.eventId, "t", it.at)
+                when (it.kind) {
+                    "usage" -> Usage(it.eventId, "t", it.startAt, it.durationMs)
+                    "pause" -> Pause(it.eventId, "t", it.at, it.until)
+                    "resume" -> Resume(it.eventId, "t", it.at)
+                    else -> Unlock(it.eventId, "t", it.at)
+                }
             }
             val state = replay(limits, events)
             for (e in vector.expect) {
-                assertEquals("${file.name} at ${e.at}", Status(e.blocked, e.restUntil, e.remainingMs), status(state, limits, e.at))
+                assertEquals("${file.name} at ${e.at}", Status(e.blocked, e.restUntil, e.remainingMs, e.pausedUntil), status(state, limits, e.at))
             }
         }
     }
