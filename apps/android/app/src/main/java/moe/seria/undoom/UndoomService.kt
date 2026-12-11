@@ -6,9 +6,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import okhttp3.Request
@@ -106,12 +108,21 @@ class UndoomService : AccessibilityService() {
         }
         closeSegment(now)
         foreground = null
-        performGlobalAction(GLOBAL_ACTION_HOME)
+        pauseMedia()
+        // Going home, or launching without NO_USER_ACTION, counts as the user leaving the app,
+        // which lets video apps like YouTube drop into picture-in-picture and keep playing.
         val block = Intent(this, BlockActivity::class.java)
             .putExtra(BlockActivity.EXTRA_TARGET, blocked.id)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        // The home action is asynchronous; started right away, the block screen ends up behind the launcher.
-        handler.postDelayed({ startActivity(block) }, 500)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+        startActivity(block)
+    }
+
+    /** Stops background playback (e.g. YouTube Premium) from carrying on behind the block screen. */
+    private fun pauseMedia() {
+        val audio = getSystemService(AudioManager::class.java)
+        if (!audio.isMusicActive) return
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
     }
 
     private fun stateWithSegment(target: Target, now: Long): TargetState {
