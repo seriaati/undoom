@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import okhttp3.Request
 import okhttp3.Response
@@ -22,7 +23,7 @@ private const val SEGMENT_MS = 10_000L
 private const val PING_MS = 30_000L
 
 class UndoomService : AccessibilityService() {
-    private class Segment(val pkg: String, val targetIds: List<String>, val startAt: Long)
+    private class Segment(val pkgs: List<String>, val targetIds: List<String>, val startAt: Long)
 
     private val handler = Handler(Looper.getMainLooper())
     private var foreground: String? = null
@@ -72,6 +73,7 @@ class UndoomService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) return update()
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         // These windows show on top of the app the user is using, so they don't end its segment.
@@ -87,28 +89,42 @@ class UndoomService : AccessibilityService() {
         getSystemService(PowerManager::class.java).isInteractive &&
             !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
-    /** Extends, closes, or opens the foreground segment, and blocks when a target is resting or out of time. */
+    /** The root node of each picture-in-picture window, keyed by the package that owns it. */
+    private fun pipWindows(): Map<String, AccessibilityNodeInfo> =
+        windows.filter { it.isInPictureInPictureMode }
+            .mapNotNull { w -> w.root?.let { root -> root.packageName?.toString()?.let { it to root } } }
+            .toMap()
+
+    /** Extends, closes, or opens the segment for the apps on screen, and blocks when a target is resting or out of time. */
     private fun update() {
         val saved = Repo.saved.value
         val now = Repo.now(saved)
-        val pkg = foreground.takeIf { saved.token != null && screenActive() }
-        val targets = pkg?.let { targetsForPackage(Repo.effective(saved, now), Repo.catalog, it) }.orEmpty()
+        val config = Repo.effective(saved, now)
+        val active = saved.token != null && screenActive()
+        // A video left playing in a floating window is still being watched, so it counts like the foreground app.
+        val pip = if (active) pipWindows() else emptyMap()
+        val pkgs = if (active) (listOfNotNull(foreground) + pip.keys).distinct() else emptyList()
+        val targets = pkgs.flatMap { targetsForPackage(config, Repo.catalog, it) }.distinctBy { it.id }
             .filter { status(Repo.localState(it, saved), it.limits, now).pausedUntil == null }
         val ids = targets.map { it.id }
 
         segment?.let {
-            if (it.pkg != pkg || it.targetIds != ids || now - it.startAt >= SEGMENT_MS) closeSegment(now)
+            if (it.pkgs != pkgs || it.targetIds != ids || now - it.startAt >= SEGMENT_MS) closeSegment(now)
         }
-        if (pkg == null || targets.isEmpty()) return
+        if (targets.isEmpty()) return
 
         val blocked = targets.firstOrNull { status(stateWithSegment(it, now), it.limits, now).blocked }
         if (blocked == null) {
-            if (segment == null) segment = Segment(pkg, ids, now)
+            if (segment == null) segment = Segment(pkgs, ids, now)
             return
         }
         closeSegment(now)
-        foreground = null
+        pip.filterKeys { pkg -> targetsForPackage(config, Repo.catalog, pkg).any { it.id == blocked.id } }
+            .values.forEach { it.performAction(AccessibilityNodeInfo.ACTION_DISMISS) }
         pauseMedia()
+        // Already on the block screen: only a floating window was left, and relaunching would just flicker.
+        if (foreground == packageName) return
+        foreground = null
         // Going home, or launching without NO_USER_ACTION, counts as the user leaving the app,
         // which lets video apps like YouTube drop into picture-in-picture and keep playing.
         val block = Intent(this, BlockActivity::class.java)
