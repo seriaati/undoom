@@ -110,13 +110,17 @@ function start() {
     return rulesUpdate;
   }
 
-  let focusedWindow: number = browser.windows.WINDOW_ID_NONE;
   let locked = false;
 
-  async function foregroundHost(): Promise<string | null> {
-    if (locked || focusedWindow === browser.windows.WINDOW_ID_NONE) return null;
-    const [tab] = await browser.tabs.query({ active: true, windowId: focusedWindow });
-    return tab?.url === undefined ? null : hostOf(tab.url);
+  // Every window that isn't minimized counts, not only the focused one: a site left playing on
+  // another monitor is still being watched. Extensions can't tell when a window is covered.
+  async function visibleHosts(): Promise<string[]> {
+    if (locked) return [];
+    const windows = await browser.windows.getAll({ populate: true, windowTypes: ["normal"] });
+    return windows
+      .filter((w) => w.state !== "minimized")
+      .flatMap((w) => w.tabs?.filter((t) => t.active) ?? [])
+      .flatMap((t) => (t.url === undefined ? [] : (hostOf(t.url) ?? [])));
   }
 
   async function enforce() {
@@ -133,8 +137,7 @@ function start() {
     if (ticking) return;
     ticking = true;
     try {
-      const host = await foregroundHost();
-      const result = track(device(), catalog, host, now());
+      const result = track(device(), catalog, await visibleHosts(), now());
       segment = result.segment;
       if (result.usages.length > 0) enqueue(result.usages.map((u) => ({ kind: "usage", ...u })));
       await syncBlockRules();
@@ -348,9 +351,6 @@ function start() {
     Object.assign(s, stored);
     save({ deviceId: stored.deviceId ?? crypto.randomUUID() });
 
-    const lastFocused = await browser.windows.getLastFocused();
-    if (lastFocused.focused && lastFocused.id !== undefined) focusedWindow = lastFocused.id;
-    browser.windows.onFocusChanged.addListener((id) => (focusedWindow = id));
     locked = (await browser.idle.queryState(60)) === "locked";
     browser.idle.onStateChanged.addListener((state) => (locked = state === "locked"));
 

@@ -159,23 +159,26 @@ function sameIds(a: string[], b: string[]): boolean {
 }
 
 /**
- * Advances foreground tracking by one tick. `host` is the foreground site, or null when nothing
- * is in the foreground. Returns the new open segment and the usage that is now final.
+ * Advances foreground tracking by one tick. `hosts` are the sites on screen now, one per visible
+ * window. Returns the new open segment and the usage that is now final.
  */
 export function track(
   d: Device,
   catalog: readonly Entry[],
-  host: string | null,
+  hosts: string[],
   now: number,
 ): { segment: Segment | null; usages: Usage[] } {
   const config = currentConfig(d, now);
   const before = statuses(d, config, now);
-  const targetIds =
-    host === null
-      ? []
-      : targetsForHost(config, catalog, host)
+  const targetIds = [
+    ...new Set(
+      hosts.flatMap((host) =>
+        targetsForHost(config, catalog, host)
           .filter((t) => !before[t.id]?.blocked && before[t.id]?.pausedUntil == null)
-          .map((t) => t.id);
+          .map((t) => t.id),
+      ),
+    ),
+  ];
 
   const closed: Segment[] = [];
   let segment = d.segment;

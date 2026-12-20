@@ -34,11 +34,11 @@ function device(config: Partial<Config>, rest: Partial<Device> = {}): Device {
 }
 
 /** Runs one tick per second over `seconds`, collecting events the way the background does. */
-function run(d: Device, host: string | null, from: number, seconds: number) {
+function run(d: Device, hosts: string[], from: number, seconds: number) {
   let queue = d.queue;
   let segment: Segment | null = d.segment;
   for (let i = 0; i <= seconds; i++) {
-    const result = track({ ...d, queue, segment }, catalog, host, from + i * 1000);
+    const result = track({ ...d, queue, segment }, catalog, hosts, from + i * 1000);
     segment = result.segment;
     queue = [
       ...queue,
@@ -50,7 +50,7 @@ function run(d: Device, host: string | null, from: number, seconds: number) {
 
 describe("track", () => {
   test("extends a segment and records it every 10 s", () => {
-    const d = run(device({ targets: [reddit] }), "www.reddit.com", T0, 25);
+    const d = run(device({ targets: [reddit] }), ["www.reddit.com"], T0, 25);
     expect(d.queue.map((e) => e.kind === "usage" && [e.startAt - T0, e.durationMs])).toEqual([
       [0, 10_000],
       [10_000, 10_000],
@@ -60,19 +60,19 @@ describe("track", () => {
   });
 
   test("closes the segment when the foreground changes", () => {
-    const d = run(run(device({ targets: [reddit] }), "reddit.com", T0, 3), "example.com", T0 + 4000, 0);
+    const d = run(run(device({ targets: [reddit] }), ["reddit.com"], T0, 3), ["example.com"], T0 + 4000, 0);
     expect(d.queue).toMatchObject([{ targetId: "t1", startAt: T0, durationMs: 3000 }]);
     expect(d.segment).toBeNull();
   });
 
   test("a suspended timer doesn't count the gap", () => {
-    const d = run(run(device({ targets: [reddit] }), "reddit.com", T0, 3), "reddit.com", T0 + 60_000, 0);
+    const d = run(run(device({ targets: [reddit] }), ["reddit.com"], T0, 3), ["reddit.com"], T0 + 60_000, 0);
     expect(d.queue).toMatchObject([{ startAt: T0, durationMs: 3000 }]);
     expect(d.segment).toEqual({ targetIds: ["t1"], startAt: T0 + 60_000, endAt: T0 + 60_000 });
   });
 
   test("records the segment and blocks when the session runs out", () => {
-    const d = run(device({ targets: [reddit] }), "reddit.com", T0, 65);
+    const d = run(device({ targets: [reddit] }), ["reddit.com"], T0, 65);
     const total = d.queue.reduce((n, e) => n + (e.kind === "usage" ? e.durationMs : 0), 0);
     expect(total).toBe(60_000);
     expect(d.segment).toBeNull();
@@ -85,15 +85,24 @@ describe("track", () => {
 
   test("a site in several targets counts toward each", () => {
     const youtube = { ...reddit, id: "t2", entryIds: ["youtube"] };
-    const d = run(device({ targets: [youtube, social] }), "youtube.com", T0, 5);
+    const d = run(device({ targets: [youtube, social] }), ["youtube.com"], T0, 5);
     const now = T0 + 5000;
     const st = statuses(d, d.snapshot.config, now);
     expect(st.t2?.remainingMs).toBe(55_000);
     expect(st.g1?.remainingMs).toBe(5 * MIN - 5000);
   });
 
+  test("sites in different windows each count, and a target on two windows counts once", () => {
+    const youtube = { ...reddit, id: "t2", entryIds: ["youtube"] };
+    const d = run(device({ targets: [reddit, youtube, social] }), ["reddit.com", "youtube.com"], T0, 5);
+    const st = statuses(d, d.snapshot.config, T0 + 5000);
+    expect(st.t1?.remainingMs).toBe(55_000);
+    expect(st.t2?.remainingMs).toBe(55_000);
+    expect(st.g1?.remainingMs).toBe(5 * MIN - 5000);
+  });
+
   test("nothing counts without a foreground site", () => {
-    const d = run(device({ targets: [reddit] }), null, T0, 20);
+    const d = run(device({ targets: [reddit] }), [], T0, 20);
     expect(d.queue).toEqual([]);
     expect(d.segment).toBeNull();
   });
@@ -166,7 +175,7 @@ describe("currentConfig", () => {
 
   test("paused targets aren't tracked", () => {
     const pause: SyncEvent = { kind: "pause", eventId: "d:1", targetId: "t1", at: T0, until: T0 + 15 * MIN };
-    const d = run(device({ targets: [reddit] }, { queue: [pause] }), "reddit.com", T0, 120);
+    const d = run(device({ targets: [reddit] }, { queue: [pause] }), ["reddit.com"], T0, 120);
     expect(d.queue).toEqual([pause]);
     expect(d.segment).toBeNull();
   });
